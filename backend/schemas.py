@@ -59,7 +59,9 @@ class RLTrainRequest(StrictRequest):
     cvar_weight: float = Field(default=2.5, ge=0.0, le=20.0)
     auto_converge: bool = False
     patience: int = Field(default=25, ge=1, le=200)
-    target_pass: bool = True
+    # Do not optimize against the in-training evaluation gate by default.
+    # OOS/DSR and Monte Carlo validation remain separate release gates.
+    target_pass: bool = False
     max_auto_episodes: int = Field(default=300, ge=15, le=1000)
     auto_tune: bool = True
     random_seed: int = Field(default=42, ge=0, le=2_147_483_647)

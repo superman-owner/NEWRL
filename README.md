@@ -26,7 +26,8 @@ flowchart LR
 ## Capabilities
 
 - PPO reinforcement-learning training and ONNX export
-- Walk-forward out-of-sample testing, Deflated Sharpe Ratio, and Probability of Backtest Overfitting
+- Walk-forward out-of-sample testing, Deflated Sharpe Ratio, Probability of Backtest Overfitting, and adverse-cost Monte Carlo stress testing
+- Exact immutable candidate-artifact holdout validation before lifecycle promotion
 - Statistical-arbitrage, adaptive Kalman, topology, EVT, Kelly sizing, and dynamic risk engines
 - Durable PostgreSQL jobs and server state
 - Redis-backed worker queue and progress streams
@@ -44,7 +45,7 @@ Models cannot move directly into production.
 candidate -> validated -> paper -> approved -> production -> archived
 ```
 
-The validation gate requires passing walk-forward evidence, positive out-of-sample Sharpe, DSR probability of at least `0.95`, and PBO no greater than `0.20`. Human approval additionally requires at least 24 hours of demo soak evidence and successful reconciliation. Production promotion requires a change ticket and a matching artifact hash.
+The validation gate requires passing walk-forward evidence, positive out-of-sample Sharpe, DSR probability of at least `0.95`, PBO no greater than `0.20`, and the configured Monte Carlo stress gates. The exact immutable candidate artifact must also pass its chronological holdout check. Training does not hunt indefinitely for an in-sample pass: failed candidates are rejected and retraining is a new experiment. Human approval additionally requires at least 24 hours of demo soak evidence and successful reconciliation. Production promotion requires a change ticket and a matching artifact hash.
 
 ## Repository structure
 
@@ -94,6 +95,8 @@ python serve_dashboard.py
 ```
 
 Open `http://127.0.0.1:8888`. API documentation is available at `/api/docs` only outside production.
+
+The React dev server runs at `http://127.0.0.1:5174` and proxies `/api` to the FastAPI server. After a training run registers a candidate, use `POST /api/models/{version}/validate` to evaluate the exact immutable ONNX artifact on the newest chronological holdout and run the Monte Carlo stress gate. This validation must use authenticated MT5 data; development training fallback data is not production evidence.
 
 ## Tests
 

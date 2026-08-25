@@ -475,6 +475,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def list_models():
         return {"status": "success", "models": await run_in_threadpool(app.state.database.list_models)}
 
+    @app.post("/api/models/{version}/validate", dependencies=[researcher_access])
+    async def validate_model(version: str):
+        try:
+            result = await run_in_threadpool(app.state.services.validate_candidate, version)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"status": "success", "validation": result}
+
     @app.post("/api/models/{version}/transition", dependencies=[admin_access])
     async def transition_model(version: str, payload: ModelTransitionRequest, principal: Principal = Depends(require_role("admin"))):
         try:

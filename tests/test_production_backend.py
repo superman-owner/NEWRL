@@ -233,7 +233,13 @@ class ProductionBackendTestCase(unittest.TestCase):
         })
         with self.assertRaises(ValueError):
             services.transition_model("v1", "validated", {"verdict": "FAIL"}, "admin")
-        evidence = {"verdict": "PASS", "mean_oos_sharpe": 1.1, "dsr_probability": 0.97, "pbo": 0.10}
+        evidence = {
+            "verdict": "PASS",
+            "mean_oos_sharpe": 1.1,
+            "dsr_probability": 0.97,
+            "pbo": 0.10,
+            "monte_carlo_passed": True,
+        }
         services.transition_model("v1", "validated", evidence, "admin")
         services.transition_model("v1", "paper", {}, "admin")
         services.transition_model("v1", "approved", {"demo_soak_hours": 24, "reconciliation_passed": True, "approval_reason": "Demo execution remained stable"}, "admin")

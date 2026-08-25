@@ -72,7 +72,7 @@ interface DecisionMetrics {
 export const RLTrainerStudio: React.FC = () => {
   // 1. Dynamic User Inputs & Training Modes
   const [trainingMode, setTrainingMode] = useState<'auto' | 'fixed'>('auto');
-  const [trainUntilPass, setTrainUntilPass] = useState<boolean>(true);
+  const [trainUntilPass, setTrainUntilPass] = useState<boolean>(false);
   const [patienceLimit, setPatienceLimit] = useState<number>(25);
   const [bestEpisodeInfo, setBestEpisodeInfo] = useState<{ episode: number; reward: number } | null>(null);
   const [patienceState, setPatienceState] = useState<{ current: number; max: number }>({ current: 0, max: 25 });
@@ -97,6 +97,7 @@ export const RLTrainerStudio: React.FC = () => {
   const [episodeHistory, setEpisodeHistory] = useState<EpisodeLog[]>([]);
   const [decisionMetrics, setDecisionMetrics] = useState<DecisionMetrics | null>(null);
   const [trainResult, setTrainResult] = useState<any>(null);
+  const [candidateVersion, setCandidateVersion] = useState<string | null>(null);
 
   // 4. Walk-Forward OOS Stress Test State (Step 3)
   const [isWfRunning, setIsWfRunning] = useState<boolean>(false);
@@ -105,6 +106,8 @@ export const RLTrainerStudio: React.FC = () => {
   const [wfProgress, setWfProgress] = useState<number>(0);
   const [wfFoldLogs, setWfFoldLogs] = useState<any[]>([]);
   const [wfResult, setWfResult] = useState<any>(null);
+  const [candidateValidation, setCandidateValidation] = useState<any>(null);
+  const [isCandidateValidationRunning, setIsCandidateValidationRunning] = useState<boolean>(false);
   const wfAbortControllerRef = useRef<AbortController | null>(null);
 
   // 5. Dynamic Volatility & Kelly Lot Sizer State (Step 4)
@@ -155,6 +158,26 @@ export const RLTrainerStudio: React.FC = () => {
     fetchAutoTune();
   }, [symbolY, timeframe, quantStudioMode]);
 
+  // Restore the latest immutable candidate reference after a page reload.
+  useEffect(() => {
+    const fetchLatestCandidate = async () => {
+      try {
+        const res = await apiFetch('/api/rl/status');
+        const json = await res.json();
+        let version = json?.model_registry?.version;
+        if (!version) {
+          const modelsRes = await apiFetch('/api/models');
+          const modelsJson = await modelsRes.json();
+          version = modelsJson?.models?.find((model: any) => model.status === 'candidate')?.version;
+        }
+        if (res.ok && version) setCandidateVersion(version);
+      } catch (e) {
+        console.warn('Candidate status fetch error:', e);
+      }
+    };
+    fetchLatestCandidate();
+  }, []);
+
   // Auto-scroll ONLY inside console container without jumping main page
   useEffect(() => {
     if (consoleBoxRef.current) {
@@ -173,6 +196,8 @@ export const RLTrainerStudio: React.FC = () => {
     setEpisodeHistory([]);
     setDecisionMetrics(null);
     setTrainResult(null);
+    setCandidateVersion(null);
+    setCandidateValidation(null);
     setBestEpisodeInfo(null);
     setTrainingLogs([]);
     setPatienceState({ current: 0, max: patienceLimit });
@@ -206,6 +231,8 @@ export const RLTrainerStudio: React.FC = () => {
     setEpisodeHistory([]);
     setDecisionMetrics(null);
     setBestEpisodeInfo(null);
+    setCandidateVersion(null);
+    setCandidateValidation(null);
     setPatienceState({ current: 0, max: patienceLimit });
     setTrainingLogs([
       `[1/4] Connecting to MT5 Terminal and requesting ${bars} bars of ${symbolY} (${timeframe})...`,
@@ -289,6 +316,7 @@ export const RLTrainerStudio: React.FC = () => {
                 const fullData = msg.data;
                 if (fullData.history) setEpisodeHistory(fullData.history);
                 if (fullData.export_result) setTrainResult(fullData.export_result);
+                if (fullData.model_registry?.version) setCandidateVersion(fullData.model_registry.version);
                 if (fullData.decision_metrics) setDecisionMetrics(fullData.decision_metrics);
                 setIsTraining(false);
                 setTrainProgress(100);
@@ -330,6 +358,22 @@ export const RLTrainerStudio: React.FC = () => {
 
   const handleDownloadOnnx = () => {
     window.location.href = '/api/rl/download';
+  };
+
+  const handleValidateCandidate = async () => {
+    if (!candidateVersion || isCandidateValidationRunning) return;
+    setIsCandidateValidationRunning(true);
+    setCandidateValidation(null);
+    try {
+      const response = await apiFetch(`/api/models/${encodeURIComponent(candidateVersion)}/validate`, { method: 'POST' });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || `Validation failed (${response.status})`);
+      setCandidateValidation(payload.validation);
+    } catch (err: any) {
+      setCandidateValidation({ passed: false, verdict: 'ERROR', error: err.message });
+    } finally {
+      setIsCandidateValidationRunning(false);
+    }
   };
 
   const handleRunWalkForward = async () => {
@@ -680,6 +724,7 @@ void OnTick() {
   const latestMaxDD = latestEpisodeData?.max_drawdown_pct ?? 0;
   const latestCVaR = latestEpisodeData?.cvar_99_pct ?? 0;
   const latestWinRate = latestEpisodeData?.win_rate_pct ?? 0;
+  const trainingGatePending = Boolean(decisionMetrics && !wfResult);
 
   return (
     <div className="space-y-6 animate-fade-in relative z-10 pb-28 max-w-[1350px] mx-auto">
@@ -857,23 +902,25 @@ void OnTick() {
                   Institutional Quant Decision & Strategy Scorecard
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  Evaluated on {decisionMetrics.total_steps} real MT5 market bars with full transaction costs and 99% CVaR tail risk.
+                  Training scorecard only. OOS/DSR and Monte Carlo validation are required before promotion.
                 </p>
               </div>
             </div>
 
             {/* Strategy Verdict Badge */}
             <div className={`px-3 py-1.5 rounded-full border text-xs font-mono font-bold flex items-center gap-1.5 ${
-              decisionMetrics.verdict_color === 'emerald'
+              trainingGatePending
+                ? 'bg-amber-950/80 border-amber-500/60 text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.25)]'
+                : decisionMetrics.verdict_color === 'emerald'
                 ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
                 : decisionMetrics.verdict_color === 'amber'
                 ? 'bg-amber-950/80 border-amber-500/60 text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
                 : 'bg-rose-950/80 border-rose-500/60 text-rose-300 shadow-[0_0_15px_rgba(244,63,94,0.4)]'
             }`}>
-              {decisionMetrics.verdict_color === 'emerald' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-              {decisionMetrics.verdict_color === 'amber' && <AlertTriangle className="w-4 h-4 text-amber-400" />}
-              {decisionMetrics.verdict_color === 'rose' && <XCircle className="w-4 h-4 text-rose-400" />}
-              <span>{decisionMetrics.verdict}</span>
+              {trainingGatePending || decisionMetrics.verdict_color === 'amber' ? <AlertTriangle className="w-4 h-4 text-amber-400" /> : null}
+              {!trainingGatePending && decisionMetrics.verdict_color === 'emerald' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+              {!trainingGatePending && decisionMetrics.verdict_color === 'rose' && <XCircle className="w-4 h-4 text-rose-400" />}
+              <span>{trainingGatePending ? 'CANDIDATE PASS · OOS PENDING' : decisionMetrics.verdict}</span>
             </div>
           </div>
 
@@ -1078,7 +1125,7 @@ void OnTick() {
 
                   <div className="text-[10px] text-slate-400 flex items-center justify-between pt-1 border-t border-white/5">
                     <span>Regime: <strong className="text-white">{autoTuneInfo?.tail_regime || 'FAT_TAILED'}</strong></span>
-                    <span className="text-emerald-400 font-bold">✓ Non-Stop Continuous Alpha Hunt</span>
+                    <span className="text-emerald-400 font-bold">✓ OOS Gate Required Before Promotion</span>
                   </div>
                 </div>
 
@@ -1320,7 +1367,7 @@ void OnTick() {
                   <div className="flex items-center justify-between p-2 rounded-xl bg-orange-950/30 border border-orange-500/20 text-[11px] font-mono">
                     <div className="flex items-center gap-1.5 text-slate-300">
                       <Target className="w-3.5 h-3.5 text-orange-400" />
-                      <span>Hunt Until Pass:</span>
+                      <span>In-Train Target Pass:</span>
                     </div>
                     <button
                       type="button"
@@ -1329,7 +1376,7 @@ void OnTick() {
                         trainUntilPass ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'
                       }`}
                     >
-                      {trainUntilPass ? '✓ ENABLED (CONTINUOUS)' : 'OFF (EARLY STOP)'}
+                      {trainUntilPass ? '⚠ ENABLED (SELECTION RISK)' : 'OFF (VALIDATE LATER)'}
                     </button>
                   </div>
                 )}
@@ -1790,15 +1837,25 @@ void OnTick() {
             <ShieldCheck className="w-5 h-5 text-purple-400" />
             <div>
               <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                Step 3: Walk-Forward Out-of-Sample (OOS) & Deflated Sharpe (DSR) Falsification
+                Step 3: Walk-Forward OOS + DSR & Monte Carlo Falsification
               </h2>
               <p className="text-xs text-slate-400">
-                Tests policy on unseen future market regimes with Purging & 1% Embargo to verify genuine statistical alpha against overfitting.
+                Tests unseen regimes with Purging, 1% Embargo, DSR, and adverse-cost Monte Carlo paths. A pass is still a validation candidate, not production approval.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {candidateVersion && !isWfRunning && (
+              <button
+                onClick={handleValidateCandidate}
+                disabled={isCandidateValidationRunning}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/60 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{isCandidateValidationRunning ? 'Validating Candidate…' : 'Validate Current Candidate'}</span>
+              </button>
+            )}
             {isWfRunning ? (
               <button
                 onClick={handleStopWalkForward}
@@ -1813,7 +1870,7 @@ void OnTick() {
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-[0_0_15px_rgba(168,85,247,0.4)] flex items-center gap-1.5 cursor-pointer transition-all"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>▶ Run Walk-Forward DSR Test</span>
+                <span>▶ Run OOS + Monte Carlo Gate</span>
               </button>
             )}
           </div>
@@ -1880,6 +1937,28 @@ void OnTick() {
                 style={{ width: `${wfProgress}%` }}
               />
             </div>
+          </div>
+        )}
+
+        {candidateValidation && (
+          <div className={`p-4 rounded-2xl border ${candidateValidation.passed ? 'border-emerald-500/40 bg-emerald-950/20' : 'border-rose-500/40 bg-rose-950/20'} space-y-2 font-mono text-xs`}>
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-white">Exact Candidate Holdout + Monte Carlo</span>
+              <span className={`px-2.5 py-1 rounded-full border font-bold ${candidateValidation.passed ? 'text-emerald-300 border-emerald-500/50' : 'text-rose-300 border-rose-500/50'}`}>
+                {candidateValidation.verdict || (candidateValidation.passed ? 'PASS' : 'FAIL')}
+              </span>
+            </div>
+            {candidateValidation.error ? (
+              <p className="text-rose-300">{candidateValidation.error}</p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[10px]">
+                <span>OOS Sharpe<br /><strong className="text-white">{candidateValidation.candidate_oos?.sharpe_ratio?.toFixed(2)}</strong></span>
+                <span>OOS Max DD<br /><strong className="text-white">{candidateValidation.candidate_oos?.max_drawdown_pct?.toFixed(2)}%</strong></span>
+                <span>OOS PF<br /><strong className="text-white">{candidateValidation.candidate_oos?.profit_factor?.toFixed(2)}</strong></span>
+                <span>MC P05 Return<br /><strong className="text-white">{candidateValidation.monte_carlo?.p05_return_pct?.toFixed(2)}%</strong></span>
+                <span>MC Ruin Prob.<br /><strong className="text-white">{candidateValidation.monte_carlo?.ruin_probability_pct?.toFixed(2)}%</strong></span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1969,6 +2048,24 @@ void OnTick() {
                 <span className="text-[10px] text-slate-500 block">Curve Robustness</span>
               </div>
             </div>
+
+            {wfResult.monte_carlo && (
+              <div className={`p-3 rounded-xl border ${wfResult.monte_carlo.passed ? 'border-emerald-500/30 bg-emerald-950/20' : 'border-rose-500/30 bg-rose-950/20'}`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">MONTE CARLO ADVERSE-COST STRESS</span>
+                    <span className={`text-sm font-bold ${wfResult.monte_carlo.passed ? 'text-emerald-300' : 'text-rose-300'}`}>
+                      {wfResult.monte_carlo.passed ? 'PASS' : 'FAIL'} · {wfResult.monte_carlo.n_paths} paths
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3 text-right text-[10px]">
+                    <span>P05 Return<br /><strong className="text-white">{wfResult.monte_carlo.p05_return_pct?.toFixed(2)}%</strong></span>
+                    <span>P95 Max DD<br /><strong className="text-white">{wfResult.monte_carlo.p95_max_drawdown_pct?.toFixed(2)}%</strong></span>
+                    <span>Ruin Prob.<br /><strong className="text-white">{wfResult.monte_carlo.ruin_probability_pct?.toFixed(2)}%</strong></span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <p className="text-xs text-slate-300 font-sans pt-1">
               💡 {wfResult.verdict_reason}

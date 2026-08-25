@@ -376,6 +376,21 @@ class Database:
         result["config"] = _load(result.pop("config_json"), {})
         return result
 
+    def merge_model_metrics(self, version: str, metrics: dict[str, Any]) -> dict[str, Any] | None:
+        """Persist validation evidence without changing the model lifecycle state."""
+        model = self.get_model(version)
+        if model is None:
+            return None
+        merged = dict(model.get("metrics", {}))
+        merged.update(metrics)
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(model_versions)
+                .where(model_versions.c.version == version)
+                .values(metrics_json=_dump(merged), updated_at=utc_now())
+            )
+        return self.get_model(version)
+
     def list_models(self) -> list[dict[str, Any]]:
         with self.engine.connect() as connection:
             rows = connection.execute(select(model_versions).order_by(model_versions.c.created_at.desc())).mappings().all()

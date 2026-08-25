@@ -16,6 +16,7 @@ from src.rl.ppo_trainer import PPOTrainer
 from src.rl.policy_evaluator import PolicyEvaluator
 from src.falsification.cpcv import CombinatorialPurgedCV
 from src.falsification.deflated_sharpe import DeflatedSharpeRatio
+from src.falsification.monte_carlo import MonteCarloStressTester
 
 
 class WalkForwardStressTester:
@@ -45,6 +46,7 @@ class WalkForwardStressTester:
         self.periods_per_year = max(1, int(periods_per_year))
         self.random_seed = int(random_seed)
         self.dsr_analyzer = DeflatedSharpeRatio()
+        self.monte_carlo = MonteCarloStressTester()
 
     def run_walk_forward(
         self,
@@ -207,20 +209,36 @@ class WalkForwardStressTester:
         dsr_score = float(dsr_result.get("dsr", dsr_result.get("deflated_sharpe", 0.0)))
         psr_score = float(dsr_result.get("psr", 0.0))
         pbo_pct = float(pbo_res["pbo"] * 100.0)
-        
+        monte_carlo = self.monte_carlo.run(
+            oos_arr,
+            n_paths=500,
+            block_size=max(5, min(50, len(oos_arr) // 20)),
+            seed=self.random_seed + 10_000,
+        )
+        monte_carlo_passed = bool(monte_carlo.get("passed", False))
+
         # 5. Institutional Decision Verdict
-        if dsr_score >= 0.95 and pbo_pct <= 20.0 and mean_oos_sr >= 1.0:
+        if dsr_score >= 0.95 and pbo_pct <= 20.0 and mean_oos_sr >= 1.0 and monte_carlo_passed:
             verdict = "STRONG_PASS (ROBUST_INSTITUTIONAL_EDGE)"
             verdict_color = "emerald"
-            verdict_reason = f"Policy demonstrated strong statistical significance (DSR: {dsr_score:.2%}, PBO: {pbo_pct:.1f}%) across all Out-of-Sample folds with minimal degradation."
-        elif dsr_score >= 0.80 and pbo_pct <= 35.0 and mean_oos_sr >= 0.5:
+            verdict_reason = f"Policy passed OOS/DSR and Monte Carlo gates (DSR: {dsr_score:.2%}, PBO: {pbo_pct:.1f}%, MC p05 return: {monte_carlo['p05_return_pct']:.2f}%)."
+        elif dsr_score >= 0.80 and pbo_pct <= 35.0 and mean_oos_sr >= 0.5 and monte_carlo_passed:
             verdict = "MODERATE_PASS (MARGINAL_EDGE)"
             verdict_color = "amber"
-            verdict_reason = f"Policy passed acceptable out-of-sample criteria (DSR: {dsr_score:.2%}, PBO: {pbo_pct:.1f}%), but monitor regime changes closely."
+            verdict_reason = f"Policy passed marginal OOS/DSR and Monte Carlo criteria (DSR: {dsr_score:.2%}, PBO: {pbo_pct:.1f}%), but monitor regime changes closely."
         else:
             verdict = "FAIL (OVERFITTED_FALSIFIED)"
             verdict_color = "rose"
-            verdict_reason = f"Policy failed out-of-sample falsification testing (DSR: {dsr_score:.2%}, PBO: {pbo_pct:.1f}%). High probability of backtest overfitting."
+            failed_gates = []
+            if dsr_score < 0.95:
+                failed_gates.append(f"DSR {dsr_score:.2%} < 95%")
+            if pbo_pct > 20.0:
+                failed_gates.append(f"PBO {pbo_pct:.1f}% > 20%")
+            if mean_oos_sr < 1.0:
+                failed_gates.append(f"mean OOS Sharpe {mean_oos_sr:.2f} < 1.00")
+            if not monte_carlo_passed:
+                failed_gates.append("Monte Carlo stress gate")
+            verdict_reason = "Policy failed validation gates: " + "; ".join(failed_gates)
             
         summary = {
             "n_folds": len(fold_results),
@@ -237,6 +255,8 @@ class WalkForwardStressTester:
             "verdict": verdict,
             "verdict_color": verdict_color,
             "verdict_reason": verdict_reason,
+            "validation_method": "fold_retrained_walk_forward",
+            "monte_carlo": monte_carlo,
             "fold_details": fold_results
         }
         

@@ -25,6 +25,8 @@ from src.models.adaptive_kalman import SageHusaAdaptiveKalman
 from src.models.ou_process import compute_rolling_ou_features
 from src.strategy.asset_recommender import AssetRecommenderEngine
 from train_and_export_rl import run_rl_pipeline
+from src.falsification.candidate_validator import evaluate_candidate_artifact
+from src.falsification.monte_carlo import MonteCarloStressTester
 
 from .jobs import JobCancelled
 from .json_utils import to_jsonable
@@ -373,13 +375,20 @@ class ApeironServices:
                 "dsr_probability": float(evidence.get("dsr_probability", 0)),
                 "pbo": float(evidence.get("pbo", 1)),
             }
+            monte_carlo = evidence.get("monte_carlo", {})
+            monte_carlo_passed = bool(
+                evidence.get("monte_carlo_passed", monte_carlo.get("passed", False))
+            ) if isinstance(monte_carlo, dict) else bool(evidence.get("monte_carlo_passed", False))
+            verdict = str(required["verdict"] or "")
+            walk_forward_passed = verdict == "PASS" or verdict.startswith("STRONG_PASS")
             if not (
-                required["verdict"] == "PASS"
+                walk_forward_passed
                 and required["mean_oos_sharpe"] > 0
                 and required["dsr_probability"] >= 0.95
                 and required["pbo"] <= 0.20
+                and monte_carlo_passed
             ):
-                raise ValueError("Walk-forward evidence does not meet the validation gate")
+                raise ValueError("Walk-forward and Monte Carlo evidence do not meet the validation gate")
         if target == "approved":
             if not (
                 float(evidence.get("demo_soak_hours", 0)) >= 24
@@ -461,6 +470,62 @@ class ApeironServices:
         summary = to_jsonable(summary)
         emit({"type": "wf_complete", "data": summary})
         return summary
+
+    def validate_candidate(self, version: str) -> dict[str, Any]:
+        """Validate the exact immutable candidate artifact before lifecycle promotion."""
+        model = self.database.get_model(version)
+        if model is None:
+            raise KeyError("Model version not found")
+        artifact = Path(model["artifact_path"]).resolve()
+        if not artifact.exists():
+            raise RuntimeError("Candidate artifact is missing")
+        actual_hash = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        if not hmac.compare_digest(actual_hash, model["sha256"]):
+            raise RuntimeError("Candidate artifact hash does not match the registry")
+
+        config = model.get("config", {})
+        symbol = str(config.get("symbol_y", "XAUUSD"))
+        timeframe = str(config.get("timeframe", "M5"))
+        bars = int(config.get("bars", 3000))
+        df_y = self._get_bars(symbol, timeframe, max(140, min(bars, 20_000)))
+        periods_map = {
+            "M1": 252 * 24 * 60,
+            "M5": 252 * 288,
+            "M15": 252 * 96,
+            "M30": 252 * 48,
+            "H1": 252 * 24,
+            "H4": 252 * 6,
+            "D1": 252,
+        }
+        oos = evaluate_candidate_artifact(
+            artifact,
+            df_y,
+            timeframe=timeframe,
+            periods_per_year=periods_map.get(timeframe, 252 * 24),
+        )
+        monte_carlo = MonteCarloStressTester().run(
+            oos["trade_returns"],
+            n_paths=500,
+            block_size=max(5, min(50, len(oos["trade_returns"]) // 20)),
+            seed=int(config.get("random_seed", 42)) + 20_000,
+        )
+        oos_gate = bool(
+            oos["is_deployable"]
+            and oos["sharpe_ratio"] >= 1.20
+            and oos["max_drawdown_pct"] <= 10.0
+        )
+        passed = bool(oos_gate and monte_carlo.get("passed", False))
+        evidence = {
+            "validation_method": "exact_candidate_chronological_holdout",
+            "artifact_sha256": actual_hash,
+            "candidate_oos": {key: value for key, value in oos.items() if key != "trade_returns"},
+            "monte_carlo": monte_carlo,
+            "candidate_oos_passed": oos_gate,
+            "passed": passed,
+            "verdict": "PASS" if passed else "FAIL",
+        }
+        self.database.merge_model_metrics(version, {"candidate_validation": evidence})
+        return evidence
 
 
 def resolve_static_dir(project_root: Path) -> Path:
