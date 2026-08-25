@@ -6,6 +6,20 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
-    open: false
+    open: false,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8888',
+        changeOrigin: true,
+      },
+      '/healthz': {
+        target: 'http://127.0.0.1:8888',
+        changeOrigin: true,
+      },
+      '/readyz': {
+        target: 'http://127.0.0.1:8888',
+        changeOrigin: true,
+      },
+    },
   }
 })
