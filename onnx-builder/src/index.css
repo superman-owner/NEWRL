@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#0c0a0d] text-slate-100 antialiased font-sans overflow-x-hidden;
+    background-image: 
+      radial-gradient(circle at 50% -10%, rgba(249, 115, 22, 0.12) 0%, rgba(194, 65, 12, 0.05) 35%, transparent 70%),
+      linear-gradient(to bottom, #0c0a0d, #080608);
+    background-attachment: fixed;
+  }
+}
+
+/* Striped Diagonal Progress Bar */
+.striped-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.18),
+    rgba(255, 255, 255, 0.18) 8px,
+    rgba(0, 0, 0, 0.25) 8px,
+    rgba(0, 0, 0, 0.25) 16px
+  );
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #0c0a0d;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a2028;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #ea580c;
+}

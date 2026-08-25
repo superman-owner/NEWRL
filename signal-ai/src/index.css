@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#070609] text-slate-100 antialiased font-sans overflow-x-hidden;
+    background-image: 
+      radial-gradient(circle at 15% 15%, rgba(255, 69, 0, 0.22) 0%, rgba(216, 67, 21, 0.08) 35%, transparent 65%),
+      radial-gradient(circle at 85% 20%, rgba(255, 110, 64, 0.16) 0%, transparent 45%),
+      linear-gradient(to bottom, #0a090e, #050407);
+    background-attachment: fixed;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #08070b;
+}
+::-webkit-scrollbar-thumb {
+  background: #272130;
+  border-radius: 3px;
+}
+
+/* ==========================================================================
+   SIGNAL AI DESIGN SYSTEM (Obsidian Matte & Sunset Lava Aurora)
+   ========================================================================== */
+
+/* 1. Signal AI Tablet/Monitor Frame */
+.signal-device-frame {
+  position: relative;
+  background: radial-gradient(circle at 45% 15%, #2a110a 0%, #150d12 45%, #0c090e 100%);
+  border: 10px solid #141118;
+  border-radius: 38px;
+  box-shadow: 
+    0 40px 120px -20px rgba(0, 0, 0, 0.95),
+    0 0 90px -15px rgba(255, 69, 0, 0.25),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 2px 3px rgba(255, 255, 255, 0.15);
+}
+
+/* 2. Signal AI Card (Dark Obsidian Matte Frosted Glass) */
+.signal-ai-card {
+  position: relative;
+  background: linear-gradient(
+    145deg, 
+    rgba(255, 255, 255, 0.05) 0%, 
+    rgba(32, 23, 33, 0.55) 35%, 
+    rgba(15, 12, 18, 0.85) 100%
+  );
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1.2px solid rgba(255, 255, 255, 0.2);
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 
+    0 16px 32px -8px rgba(0, 0, 0, 0.75),
+    0 4px 12px -2px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.15);
+  transition: all 0.25s ease;
+  overflow: hidden;
+}
+
+.signal-ai-card:hover {
+  border-top-color: rgba(255, 255, 255, 0.35);
+  box-shadow: 
+    0 20px 40px -8px rgba(0, 0, 0, 0.85),
+    0 6px 16px -2px rgba(0, 0, 0, 0.5),
+    inset 0 1px 1px rgba(255, 255, 255, 0.25);
+  transform: translateY(-2px);
+}
+
+/* 3. Striped Lava Energy Bar */
+.signal-energy-bar-bg {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  background: rgba(10, 8, 12, 0.85);
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.signal-energy-bar-fill {
+  height: 100%;
+  background: linear-gradient(
+    90deg, 
+    #d84315 0%, 
+    #ff5722 50%, 
+    #ff7043 85%, 
+    #ffa726 100%
+  );
+  border-radius: 9999px;
+  background-size: 24px 24px;
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.25) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.25) 50%,
+    rgba(255, 255, 255, 0.25) 75%,
+    transparent 75%,
+    transparent
+  );
+  box-shadow: 
+    0 0 16px rgba(255, 87, 34, 0.65),
+    inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 4. Floating AI Dock with Sunset Aura */
+.signal-ai-dock {
+  position: relative;
+  background: linear-gradient(
+    135deg, 
+    rgba(35, 22, 28, 0.9) 0%, 
+    rgba(20, 14, 20, 0.95) 50%, 
+    rgba(12, 9, 14, 0.98) 100%
+  );
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border-radius: 24px;
+  border: 1px solid rgba(255, 87, 34, 0.35);
+  border-top: 1.5px solid rgba(255, 138, 80, 0.6);
+  box-shadow: 
+    0 20px 50px -10px rgba(0, 0, 0, 0.9),
+    0 0 40px rgba(255, 87, 34, 0.35),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.3);
+}
+
+/* 5. Circular Sentiment Dial */
+.sentiment-dial-ring {
+  background: conic-gradient(
+    #d84315 0deg, 
+    #ff5722 180deg, 
+    #ff7043 270deg, 
+    rgba(40, 30, 36, 0.3) 275deg, 
+    rgba(40, 30, 36, 0.3) 360deg
+  );
+}
